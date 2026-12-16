@@ -79,6 +79,16 @@
                 }
             }
         },
+        "sync_recipes": {
+            "name": "Sync recipes",
+            "description": "Checks Paprika for new or changed recipes now instead of waiting for the next poll. Only changed recipes are fetched. Needs Recipe search turned on in the integration's options.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "Paprika account",
+                    "description": "The account to sync. Only needed if more than one is set up."
+                }
+            }
+        },
         "get_recipe": {
             "name": "Get recipe",
             "description": "Gets one recipe in full, with its directions. Needs Recipe search turned on in the integration's options.",

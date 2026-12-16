@@ -1,4 +1,4 @@
-"""The paprika.search_recipes and paprika.get_recipe actions."""
+"""The paprika.search_recipes, paprika.get_recipe and paprika.sync_recipes actions."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
 
-from .const import DOMAIN, SERVICE_GET_RECIPE, SERVICE_SEARCH_RECIPES
+from .const import DOMAIN, SERVICE_GET_RECIPE, SERVICE_SEARCH_RECIPES, SERVICE_SYNC_RECIPES
 from .search import RecipeQuery, details, search, summary
 
 if TYPE_CHECKING:
+    from .data import PaprikaConfigEntry
     from .library import RecipeLibrary
 
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
@@ -36,6 +37,8 @@ SEARCH_SCHEMA = vol.Schema(
         ),
     }
 )
+
+SYNC_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
 
 GET_RECIPE_SCHEMA = vol.All(
     vol.Schema(
@@ -65,10 +68,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
         schema=GET_RECIPE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SYNC_RECIPES,
+        _async_sync_recipes,
+        schema=SYNC_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
 
-def _library(call: ServiceCall) -> RecipeLibrary:
-    """The library of the entry the call names, or of the only Paprika entry."""
+def _entry(call: ServiceCall) -> PaprikaConfigEntry:
+    """The entry the call names, or the only loaded Paprika entry."""
     entry_id = call.data.get(ATTR_CONFIG_ENTRY_ID)
     if entry_id:
         entry = call.hass.config_entries.async_get_entry(entry_id)
@@ -87,7 +97,12 @@ def _library(call: ServiceCall) -> RecipeLibrary:
         if len(entries) > 1:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="choose_entry")
         entry = entries[0]
-    library = entry.runtime_data.library
+    return entry
+
+
+def _library(call: ServiceCall) -> RecipeLibrary:
+    """The library of the entry the call names, or of the only Paprika entry."""
+    library = _entry(call).runtime_data.library
     if library is None:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="search_disabled")
     return library
@@ -98,6 +113,7 @@ def _library_state(library: RecipeLibrary) -> dict[str, Any]:
         "recipes": sum(not r.get("in_trash") for r in library.recipes.values()),
         # False until the first full sync: results may be missing recipes until then.
         "ready": library.ready,
+        "last_synced": library.last_synced.isoformat() if library.last_synced else None,
         "syncing": library.syncing,
     }
 
@@ -139,3 +155,16 @@ async def _async_get_recipe(call: ServiceCall) -> dict[str, Any]:
             translation_placeholders={"recipe": call.data.get("uid") or call.data["name"]},
         )
     return {"recipe": details(found, library.categories), "library": _library_state(library)}
+
+
+async def _async_sync_recipes(call: ServiceCall) -> dict[str, Any]:
+    """Check Paprika now and sync the library, without waiting for the next poll."""
+    entry = _entry(call)
+    library = entry.runtime_data.library
+    if library is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="search_disabled")
+    coordinator = entry.runtime_data.coordinator
+    await coordinator.async_refresh()
+    if coordinator.last_update_success:
+        library.async_schedule_sync(coordinator.data.status, force=True)
+    return {"library": _library_state(library)}

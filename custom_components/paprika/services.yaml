@@ -55,3 +55,10 @@ get_recipe:
       example: "Banana Bread"
       selector:
         text:
+
+sync_recipes:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: paprika
