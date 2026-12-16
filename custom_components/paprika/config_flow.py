@@ -17,6 +17,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_EMAIL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -24,7 +25,14 @@ from homeassistant.helpers.selector import (
 
 
 from .api import PaprikaApi, PaprikaAuthenticationError
-from .const import CONF_RECIPE_FORMAT, DEFAULT_RECIPE_FORMAT, DOMAIN, RECIPE_FORMATS
+from .const import (
+    CONF_RECIPE_FORMAT,
+    CONF_RECIPE_SEARCH,
+    DEFAULT_RECIPE_FORMAT,
+    DEFAULT_RECIPE_SEARCH,
+    DOMAIN,
+    RECIPE_FORMATS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -111,6 +119,12 @@ class PaprikaOptionsFlow(OptionsFlowWithReload):
                             mode=SelectSelectorMode.DROPDOWN,
                         )
                     ),
+                    vol.Required(
+                        CONF_RECIPE_SEARCH,
+                        default=self.config_entry.options.get(
+                            CONF_RECIPE_SEARCH, DEFAULT_RECIPE_SEARCH
+                        ),
+                    ): BooleanSelector(),
                 }
             ),
         )

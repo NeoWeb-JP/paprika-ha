@@ -347,3 +347,121 @@ async def test_get_recipes_retries_failed_recipe_while_counter_unchanged(
 
     assert uid in recipes
     assert paprika.paths() == ["sync/status", f"sync/recipe/{uid}"]
+
+
+def _recipe_fetches(paprika: FakePaprika) -> list[str]:
+    return [p for p in paprika.paths() if p.startswith("sync/recipe/")]
+
+
+async def test_get_library_fetches_every_recipe_once_until_it_changes(
+    client: PaprikaApi, paprika: FakePaprika
+) -> None:
+    library, complete = await client.get_library()
+    assert complete
+    assert set(library) == {r["uid"] for r in paprika.data["recipes"]}
+    assert len(_recipe_fetches(paprika)) == len(library)
+
+    edited = next(iter(library))
+    paprika.edit_recipe(edited, name="Renamed")
+    paprika.requests.clear()
+    library, complete = await client.get_library()
+
+    assert complete
+    assert _recipe_fetches(paprika) == [f"sync/recipe/{edited}"]
+    assert library[edited]["name"] == "Renamed"
+
+
+async def test_get_library_reuses_recipes_fetched_for_meals(
+    client: PaprikaApi, paprika: FakePaprika
+) -> None:
+    meal_recipe = paprika.meal_with_recipe()["recipe_uid"]
+    await client.get_recipes({meal_recipe})
+    paprika.requests.clear()
+
+    await client.get_library()
+
+    assert f"sync/recipe/{meal_recipe}" not in _recipe_fetches(paprika)
+
+
+async def test_get_recipes_reuses_library_copy(client: PaprikaApi, paprika: FakePaprika) -> None:
+    await client.get_library()
+    paprika.requests.clear()
+
+    recipes = await client.get_recipes(set(paprika.recipes))
+
+    assert set(recipes) == set(paprika.recipes)
+    assert _recipe_fetches(paprika) == []
+
+
+@pytest.mark.parametrize("error", [500, TimeoutError()])
+async def test_get_library_failed_recipe_keeps_old_copy_and_is_incomplete(
+    client: PaprikaApi, paprika: FakePaprika, error: int | BaseException
+) -> None:
+    first, _ = await client.get_library()
+    uid = next(iter(first))
+    old = dict(first[uid])
+    paprika.edit_recipe(uid, name="Renamed")
+    paprika.fail(f"sync/recipe/{uid}", error)
+
+    library, complete = await client.get_library()
+
+    assert not complete
+    assert library[uid] == old
+
+
+async def test_get_library_failed_new_recipe_is_left_out(
+    client: PaprikaApi, paprika: FakePaprika
+) -> None:
+    uid = next(iter(paprika.recipes))
+    paprika.fail(f"sync/recipe/{uid}", 500)
+
+    library, complete = await client.get_library()
+
+    assert not complete
+    assert uid not in library
+    assert len(library) == len(paprika.data["recipes"]) - 1
+
+
+async def test_get_library_drops_deleted_recipes(client: PaprikaApi, paprika: FakePaprika) -> None:
+    await client.get_library()
+    deleted = paprika.data["recipes"][0]["uid"]
+    paprika.edit("recipes", lambda items: items.pop(0))
+
+    library, _ = await client.get_library()
+
+    assert deleted not in library
+    assert deleted not in client.library
+
+
+async def test_get_library_starts_from_seeded_recipes(
+    client: PaprikaApi, paprika: FakePaprika
+) -> None:
+    saved = {uid: dict(r) for uid, r in paprika.recipes.items()}
+    client.seed_library(saved)
+
+    library, complete = await client.get_library()
+
+    assert complete
+    assert _recipe_fetches(paprika) == []
+    assert set(library) == set(saved)
+
+
+async def test_get_library_pauses_between_recipe_requests(
+    client: PaprikaApi, paprika: FakePaprika, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pauses: list[float] = []
+
+    async def record(seconds: float) -> None:
+        pauses.append(seconds)
+
+    monkeypatch.setattr("custom_components.paprika.api.asyncio.sleep", record)
+
+    await client.get_library(pause=1.5)
+
+    assert pauses == [1.5] * (len(paprika.data["recipes"]) - 1)
+
+
+async def test_get_categories(client: PaprikaApi, paprika: FakePaprika) -> None:
+    categories = await client.get_categories()
+
+    assert {c["name"] for c in categories} == {"Mains", "Curries", "Baking"}

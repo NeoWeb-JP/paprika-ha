@@ -63,6 +63,8 @@ class PaprikaCoordinator(DataUpdateCoordinator[PaprikaData]):
         recipes = (
             {} if recipe_format == RECIPE_FORMAT_NONE else await self._async_update_recipes(meals)
         )
+        if library := self.config_entry.runtime_data.library:
+            library.async_schedule_sync(current_status)
         return PaprikaData(
             status=current_status,
             meal_types=meal_types,

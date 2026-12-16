@@ -1,3 +1,4 @@
+import asyncio
 import gzip
 import io
 import json
@@ -61,6 +62,7 @@ class Recipe(TypedDict):
     uid: RecipeID
     hash: str
     name: str
+    description: str
     ingredients: str
     directions: str
     notes: str
@@ -68,8 +70,22 @@ class Recipe(TypedDict):
     prep_time: str
     cook_time: str
     total_time: str
+    prep_minutes: int | None
+    cook_minutes: int | None
+    total_minutes: int | None
     source: str
     source_url: str
+    categories: list[str]
+    rating: int
+    in_trash: bool
+    on_favorites: bool
+
+
+class Category(TypedDict):
+    uid: str
+    name: str
+    order_flag: int
+    parent_uid: str | None
 
 
 class GroceryList(TypedDict):
@@ -123,6 +139,8 @@ class PaprikaApi:
         self.session = aiohttp.ClientSession("https://www.paprikaapp.com/api/v2/")
         self.session.headers["authorization"] = f"Bearer {self.access_token}"
         self._recipe_cache: dict[RecipeID, Recipe] = {}
+        # Every recipe in the account, for recipe search. Only filled by get_library.
+        self._library_cache: dict[RecipeID, Recipe] = {}
         # The last sync/status read, and each list endpoint's last result with the
         # status counter it was read at. See _cached.
         self._status: SyncStatus | None = None
@@ -241,9 +259,17 @@ class PaprikaApi:
             if uid not in hashes:
                 # A planned meal can point at a recipe that was deleted.
                 continue
-            cached = self._recipe_cache.get(uid)
-            if cached and cached.get("hash") == hashes[uid]:
-                recipes[uid] = cached
+            cached = self._recipe_cache.get(uid) or self._library_cache.get(uid)
+            current = next(
+                (
+                    c
+                    for c in (self._recipe_cache.get(uid), self._library_cache.get(uid))
+                    if c and c.get("hash") == hashes[uid]
+                ),
+                None,
+            )
+            if current:
+                recipes[uid] = current
                 continue
             try:
                 recipes[uid] = await self.get_recipe(uid)
@@ -253,6 +279,60 @@ class PaprikaApi:
                     recipes[uid] = cached
         self._recipe_cache = recipes
         return recipes
+
+    @property
+    def library(self) -> dict[RecipeID, Recipe]:
+        """The recipes get_library has so far, including during a fetch."""
+        return self._library_cache
+
+    def seed_library(self, recipes: dict[RecipeID, Recipe]) -> None:
+        """Start the library from saved recipes, so get_library fetches only changes."""
+        self._library_cache = dict(recipes)
+
+    async def get_library(self, pause: float = 0) -> tuple[dict[RecipeID, Recipe], bool]:
+        """Get every recipe in the account, re-fetching only those new or changed.
+
+        Paprika has no search endpoint (`sync/recipesearches` returns 404), and
+        `sync/recipes` lists only uids and hashes, so searching means holding every
+        recipe. The first call costs one request per recipe; later calls fetch only
+        recipes whose hash moved. `library` is updated as each recipe arrives, so a
+        search during a long first fetch sees the recipes fetched so far.
+
+        Returns the recipes and whether all of them are current. A recipe that
+        fails to fetch keeps its old copy, if there is one, and makes the result
+        incomplete so the caller can try again. Deleted recipes are dropped.
+
+        `pause` is the seconds to wait between recipe requests. Commenters on the
+        community API notes (DEVELOPING.md) report being blocked for a while after
+        fetching many recipes quickly, so a first fetch of a large library is spread out.
+        """
+        hashes = await self.get_recipe_hashes()
+        complete = True
+        fetched = 0
+        for uid, recipe_hash in hashes.items():
+            cached = self._library_cache.get(uid)
+            if cached and cached.get("hash") == recipe_hash:
+                continue
+            meal_copy = self._recipe_cache.get(uid)
+            if meal_copy and meal_copy.get("hash") == recipe_hash:
+                self._library_cache[uid] = meal_copy
+                continue
+            if fetched and pause:
+                await asyncio.sleep(pause)
+            fetched += 1
+            try:
+                self._library_cache[uid] = await self.get_recipe(uid)
+            except (aiohttp.ClientError, TimeoutError) as err:
+                _LOGGER.warning("Could not fetch recipe %s for the library: %s", uid, err)
+                complete = False
+        self._library_cache = {
+            uid: recipe for uid, recipe in self._library_cache.items() if uid in hashes
+        }
+        return self._library_cache, complete
+
+    async def get_categories(self) -> list[Category]:
+        """Get recipe categories. Recipes list the uids of theirs in `categories`."""
+        return await self._get_cached_list("categories")
 
     async def get_groceries(self) -> list[GroceryListItem]:
         """Get grocery list items, for all lists."""

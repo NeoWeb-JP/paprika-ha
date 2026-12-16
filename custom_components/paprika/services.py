@@ -1,0 +1,141 @@
+"""The paprika.search_recipes and paprika.get_recipe actions."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+import voluptuous as vol
+
+from .const import DOMAIN, SERVICE_GET_RECIPE, SERVICE_SEARCH_RECIPES
+from .search import RecipeQuery, details, search, summary
+
+if TYPE_CHECKING:
+    from .library import RecipeLibrary
+
+ATTR_CONFIG_ENTRY_ID = "config_entry_id"
+MAX_LIMIT = 50
+
+SEARCH_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional("query", default=""): cv.string,
+        vol.Optional("ingredients", default=[]): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("category", default=""): cv.string,
+        # None is allowed so a script can pass an optional time through unchanged.
+        vol.Optional("max_total_minutes"): vol.Any(
+            None, vol.All(vol.Coerce(int), vol.Range(min=1))
+        ),
+        vol.Optional("min_rating", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=5)),
+        vol.Optional("favourites_only", default=False): cv.boolean,
+        vol.Optional("limit", default=10): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=MAX_LIMIT)
+        ),
+    }
+)
+
+GET_RECIPE_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+            vol.Exclusive("uid", "recipe"): cv.string,
+            vol.Exclusive("name", "recipe"): cv.string,
+        }
+    ),
+    cv.has_at_least_one_key("uid", "name"),
+)
+
+
+@callback
+def async_setup_services(hass: HomeAssistant) -> None:
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SEARCH_RECIPES,
+        _async_search_recipes,
+        schema=SEARCH_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_RECIPE,
+        _async_get_recipe,
+        schema=GET_RECIPE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+
+def _library(call: ServiceCall) -> RecipeLibrary:
+    """The library of the entry the call names, or of the only Paprika entry."""
+    entry_id = call.data.get(ATTR_CONFIG_ENTRY_ID)
+    if entry_id:
+        entry = call.hass.config_entries.async_get_entry(entry_id)
+        if not entry or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="entry_not_found",
+                translation_placeholders={"entry_id": entry_id},
+            )
+    else:
+        entries = call.hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="no_loaded_entry"
+            )
+        if len(entries) > 1:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="choose_entry")
+        entry = entries[0]
+    library = entry.runtime_data.library
+    if library is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="search_disabled")
+    return library
+
+
+def _library_state(library: RecipeLibrary) -> dict[str, Any]:
+    return {
+        "recipes": sum(not r.get("in_trash") for r in library.recipes.values()),
+        # False until the first full sync: results may be missing recipes until then.
+        "ready": library.ready,
+        "syncing": library.syncing,
+    }
+
+
+async def _async_search_recipes(call: ServiceCall) -> dict[str, Any]:
+    library = _library(call)
+    query = RecipeQuery(
+        text=call.data["query"],
+        ingredients=call.data["ingredients"],
+        category=call.data["category"],
+        max_total_minutes=call.data.get("max_total_minutes"),
+        min_rating=call.data["min_rating"],
+        favourites_only=call.data["favourites_only"],
+    )
+    matches = search(library.recipes, library.categories, query)
+    return {
+        "recipes": [summary(r, library.categories) for r in matches[: call.data["limit"]]],
+        "total_matches": len(matches),
+        "library": _library_state(library),
+    }
+
+
+async def _async_get_recipe(call: ServiceCall) -> dict[str, Any]:
+    library = _library(call)
+    recipes = [r for r in library.recipes.values() if not r.get("in_trash")]
+    if uid := call.data.get("uid"):
+        found = next((r for r in recipes if r["uid"] == uid), None)
+    else:
+        name = call.data["name"].strip().lower()
+        found = next((r for r in recipes if (r.get("name") or "").strip().lower() == name), None)
+        if found is None:
+            # No exact name: take a single recipe whose name contains it, if only one does.
+            partial = [r for r in recipes if name in (r.get("name") or "").lower()]
+            found = partial[0] if len(partial) == 1 else None
+    if found is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="recipe_not_found",
+            translation_placeholders={"recipe": call.data.get("uid") or call.data["name"]},
+        )
+    return {"recipe": details(found, library.categories), "library": _library_state(library)}

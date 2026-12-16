@@ -1,0 +1,42 @@
+{
+  "result": {
+    "uid": "071C6136-E51C-6FB0-0B33-CC0691926860",
+    "name": "Chicken Tikka Masala",
+    "ingredients": "500g chicken thighs\n200ml yoghurt\n1 tin chopped tomatoes\n2 onions",
+    "directions": "Direction line 1.\nDirection line 2.",
+    "description": "",
+    "notes": "",
+    "nutritional_info": "",
+    "servings": "",
+    "servings_min": null,
+    "servings_max": null,
+    "difficulty": "",
+    "prep_time": "",
+    "prep_minutes": null,
+    "cook_time": "",
+    "cook_minutes": null,
+    "total_time": "1 hr 15 mins",
+    "total_minutes": null,
+    "source": "",
+    "source_url": "",
+    "image_url": "",
+    "photo": null,
+    "photo_hash": null,
+    "photo_large": null,
+    "scale": null,
+    "hash": "AA25BCFF099007476500AEE50743D9D6DEDDE4E22317E4335F331DED41D49F57",
+    "categories": [
+      "2204F3F5-DA0C-B84D-AC70-B0082D254050"
+    ],
+    "rating": 5,
+    "in_trash": false,
+    "is_pinned": false,
+    "on_favorites": true,
+    "on_grocery_list": false,
+    "created": "2025-03-02 18:20:11",
+    "cookbook_uid": null,
+    "metadata_version": null,
+    "nutrition": null,
+    "photo_url": null
+  }
+}

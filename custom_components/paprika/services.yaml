@@ -1,0 +1,57 @@
+search_recipes:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: paprika
+    query:
+      example: "chicken curry"
+      selector:
+        text:
+    ingredients:
+      example: "chicken, rice"
+      selector:
+        text:
+          multiple: true
+    category:
+      example: "Dinner"
+      selector:
+        text:
+    max_total_minutes:
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+          mode: box
+    min_rating:
+      selector:
+        number:
+          min: 0
+          max: 5
+          mode: slider
+    favourites_only:
+      default: false
+      selector:
+        boolean:
+    limit:
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 50
+          mode: box
+
+get_recipe:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: paprika
+    uid:
+      selector:
+        text:
+    name:
+      example: "Banana Bread"
+      selector:
+        text:

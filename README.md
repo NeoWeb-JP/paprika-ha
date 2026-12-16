@@ -25,6 +25,61 @@ The integration exposes each grocery list from your Paprika account as a 'todo l
 
 **Note:** Due to how Paprika's API works, deleting an item marks it purchased in the paprika app.
 
+### Recipe search (optional)
+
+Turn on **Recipe search** under the integration's **Configure** button to search your whole recipe library from Home Assistant, with two actions that return data (use them in scripts and automations with `response_variable`, or from Developer tools → Actions):
+
+- **`paprika.search_recipes`**: finds recipes. Every field is optional:
+  - `query`: words that must all appear in the name, ingredients, description or categories
+  - `ingredients`: a list of ingredients the recipe must all use
+  - `category`: a Paprika category, including its subcategories
+  - `max_total_minutes`, `min_rating` (0–5), `favourites_only`
+  - `limit`: how many to return (default 10, at most 50)
+
+  Each match has its name, uid, categories, rating, times, servings, source link and ingredients. Name matches come first, then higher-rated recipes. Recipes in Paprika's trash are left out.
+- **`paprika.get_recipe`**: one recipe in full, with directions and notes, by `uid` or `name` (a partial name works if only one recipe matches).
+
+```yaml
+action: paprika.search_recipes
+data:
+  query: chicken
+  max_total_minutes: 45
+response_variable: found
+```
+
+Both responses include `library.ready`, which is `false` until the first full sync of your recipes has finished.
+
+**How it works:** Paprika's API has no search, and lists recipes only by ID, so the integration keeps its own copy of every recipe. The first sync fetches each recipe once, about one a second in the background (fetching faster has got people temporarily blocked by Paprika), so a library of 300 recipes takes about five minutes. The copy is saved, so after that only new or edited recipes are fetched, and a check where nothing changed is still one request. Turning the option off or removing the integration deletes the saved copy.
+
+**Time filter:** Paprika often stores times only as text, such as "1 hr 15 mins". `max_total_minutes` uses Paprika's numeric times where it has them, and otherwise reads the minutes from the text as a best guess. Recipes with no time at all are left out when you use this filter.
+
+#### Using it with a voice assistant
+
+To let an LLM-based Assist agent search your recipes, wrap the action in a script and expose the script to Assist:
+
+```yaml
+script:
+  find_recipes:
+    alias: Find recipes
+    description: Searches the household's Paprika recipe library. Use for questions like "what can I make with chicken?"
+    fields:
+      query:
+        description: Words to search for in recipe names and ingredients
+        selector: { text: }
+      max_total_minutes:
+        description: Only recipes that take at most this many minutes
+        selector: { number: { min: 1, max: 600 } }
+    sequence:
+      - action: paprika.search_recipes
+        data:
+          query: "{{ query | default('') }}"
+          max_total_minutes: "{{ max_total_minutes | default(None) }}"
+          limit: 5
+        response_variable: found
+      - stop: ""
+        response_variable: found
+```
+
 ## Installing
 
 The integration is available in [HACS](https://hacs.xyz). After you've installed HACS, simply:

@@ -22,10 +22,12 @@
             "init": {
                 "title": "Paprika options",
                 "data": {
-                    "recipe_format": "Recipe in calendar events"
+                    "recipe_format": "Recipe in calendar events",
+                    "recipe_search": "Recipe search"
                 },
                 "data_description": {
-                    "recipe_format": "How each planned meal's recipe (ingredients, directions and source link) is added to its calendar event. HTML works best with calendar cards that render it, such as the Week Planner card; Home Assistant's own calendar shows the raw tags."
+                    "recipe_format": "How each planned meal's recipe (ingredients, directions and source link) is added to its calendar event. HTML works best with calendar cards that render it, such as the Week Planner card; Home Assistant's own calendar shows the raw tags.",
+                    "recipe_search": "Keep a copy of every recipe so the Search recipes and Get recipe actions work. The first sync downloads each recipe once, about one a second in the background, and is saved so later syncs only fetch changes."
                 }
             }
         }
@@ -36,6 +38,81 @@
                 "none": "None (meal name only)",
                 "html": "HTML"
             }
+        }
+    },
+    "services": {
+        "search_recipes": {
+            "name": "Search recipes",
+            "description": "Searches the recipes in your Paprika account. Needs Recipe search turned on in the integration's options.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "Paprika account",
+                    "description": "The account to search. Only needed if more than one is set up."
+                },
+                "query": {
+                    "name": "Query",
+                    "description": "Words that must all appear in the recipe's name, ingredients, description or categories."
+                },
+                "ingredients": {
+                    "name": "Ingredients",
+                    "description": "Ingredients the recipe must all use."
+                },
+                "category": {
+                    "name": "Category",
+                    "description": "A Paprika category the recipe is in, including its subcategories."
+                },
+                "max_total_minutes": {
+                    "name": "Maximum total time",
+                    "description": "Only recipes that take at most this many minutes. Recipes with no time are left out."
+                },
+                "min_rating": {
+                    "name": "Minimum rating",
+                    "description": "Only recipes rated at least this many stars."
+                },
+                "favourites_only": {
+                    "name": "Favourites only",
+                    "description": "Only recipes marked as favourites."
+                },
+                "limit": {
+                    "name": "Limit",
+                    "description": "The most recipes to return."
+                }
+            }
+        },
+        "get_recipe": {
+            "name": "Get recipe",
+            "description": "Gets one recipe in full, with its directions. Needs Recipe search turned on in the integration's options.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "Paprika account",
+                    "description": "The account the recipe is in. Only needed if more than one is set up."
+                },
+                "uid": {
+                    "name": "Recipe ID",
+                    "description": "The recipe's uid, as search_recipes returns it."
+                },
+                "name": {
+                    "name": "Name",
+                    "description": "The recipe's name. A partial name works if only one recipe matches."
+                }
+            }
+        }
+    },
+    "exceptions": {
+        "search_disabled": {
+            "message": "Recipe search is off. Turn it on under the Paprika integration's Configure button."
+        },
+        "entry_not_found": {
+            "message": "No loaded Paprika account with ID {entry_id}."
+        },
+        "no_loaded_entry": {
+            "message": "No Paprika account is loaded."
+        },
+        "choose_entry": {
+            "message": "More than one Paprika account is set up: choose one with config_entry_id."
+        },
+        "recipe_not_found": {
+            "message": "No recipe matches {recipe}."
         }
     }
 }

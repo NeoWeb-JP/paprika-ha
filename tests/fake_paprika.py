@@ -32,6 +32,7 @@ EMAIL = "cook@example.com"
 PASSWORD = "correct horse"
 
 LIST_ENTITIES = (
+    "categories",
     "groceries",
     "grocerylists",
     "groceryaisles",

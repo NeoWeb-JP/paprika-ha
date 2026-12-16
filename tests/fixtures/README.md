@@ -13,6 +13,11 @@ one, and keep the output anonymised.
   covering notes-only meals, more than one meal type, and a same-day pair.
 - `recipe_<uid>.json`: the full recipes behind 3 of those meals.
 - `recipes.json`: uid/hash list for those recipes plus 2 others.
+- `recipe_071C…json`, `recipe_DBC7…json`: the 2 others, for recipe search (one in the
+  trash). Written by hand in the shape of the captured recipes, not captured.
+- `categories.json`: written by hand, not captured. The category shape (`uid`, `name`,
+  `order_flag`, `parent_uid`) is unverified: the community API notes don't document it,
+  so the integration only relies on `uid` and `name` and skips records without them.
 
 ## API behaviour verified against the live account (2026-11-15)
 

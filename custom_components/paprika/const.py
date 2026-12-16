@@ -8,3 +8,10 @@ RECIPE_FORMAT_NONE = "none"
 RECIPE_FORMAT_HTML = "html"
 RECIPE_FORMATS = [RECIPE_FORMAT_NONE, RECIPE_FORMAT_HTML]
 DEFAULT_RECIPE_FORMAT = RECIPE_FORMAT_NONE
+
+# Option: keep every recipe so the search_recipes and get_recipe actions work
+CONF_RECIPE_SEARCH = "recipe_search"
+DEFAULT_RECIPE_SEARCH = False
+
+SERVICE_SEARCH_RECIPES = "search_recipes"
+SERVICE_GET_RECIPE = "get_recipe"
