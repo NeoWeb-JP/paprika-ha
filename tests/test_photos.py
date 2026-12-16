@@ -66,7 +66,7 @@ async def test_signed_photo_link_serves_the_photo_and_saves_it(
 
     assert response.status == 200
     assert response.content_type == "image/jpeg"
-    assert await response.read() == b"\xff\xd8 photo of " + BREAD.encode()
+    assert await response.read() == b"\xff\xd8\xff photo of " + BREAD.encode()
     # One fresh fetch of the recipe for its current photo link, then the download.
     assert _recipe_fetches(paprika, BREAD) == fetches_before + 1
     assert len(paprika.photo_requests) == 1
@@ -102,18 +102,28 @@ async def test_recipe_without_a_photo_is_remembered(
     assert paprika.photo_requests == []
 
 
-async def test_failed_download_is_retried_next_time(
-    hass: HomeAssistant, paprika: FakePaprika, hass_client_no_auth: Any
+async def test_failed_download_is_retried_after_a_while(
+    hass: HomeAssistant,
+    paprika: FakePaprika,
+    hass_client_no_auth: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await _set_up(hass)
     url = paprika.recipes[BREAD]["photo_url"]
     paprika.photo_files[url] = (500, "text/plain", b"")
+    paprika.photo_files[paprika.recipes[BREAD]["image_url"]] = (404, "text/plain", b"")
     link = (await _photos(hass))[BREAD]
     client = await hass_client_no_auth()
 
     assert (await client.get(link)).status == 404
-
+    fetches = _recipe_fetches(paprika, BREAD)
     paprika.photo_files[url] = (200, "image/png", b"\x89PNG photo")
+    assert (await client.get(link)).status == 404
+    assert _recipe_fetches(paprika, BREAD) == fetches, "not asked again straight away"
+
+    clock = photos_module.time.monotonic() + photos_module.RETRY_AFTER + 1
+    monkeypatch.setattr(photos_module.time, "monotonic", lambda: clock)
+
     response = await client.get(link)
     assert response.status == 200
     assert response.content_type == "image/png"
@@ -123,7 +133,8 @@ async def test_not_an_image_is_skipped(
     hass: HomeAssistant, paprika: FakePaprika, hass_client_no_auth: Any
 ) -> None:
     await _set_up(hass)
-    paprika.photo_files[paprika.recipes[BREAD]["photo_url"]] = (200, "text/html", b"<html>")
+    for link in ("photo_url", "image_url"):
+        paprika.photo_files[paprika.recipes[BREAD][link]] = (200, "text/html", b"<html>")
     client = await hass_client_no_auth()
 
     assert (await client.get((await _photos(hass))[BREAD])).status == 404
@@ -174,3 +185,73 @@ async def test_get_recipe_includes_the_photo_link(hass: HomeAssistant) -> None:
     )
 
     assert response["recipe"]["photo"].startswith("/api/paprika/photo/")
+
+
+async def test_photo_labelled_as_a_plain_file_is_recognised_by_its_bytes(
+    hass: HomeAssistant, paprika: FakePaprika, hass_client_no_auth: Any
+) -> None:
+    await _set_up(hass)
+    paprika.photo_files[paprika.recipes[BREAD]["photo_url"]] = (
+        200,
+        "binary/octet-stream",
+        b"\xff\xd8\xff\xe0 a real jpeg",
+    )
+    client = await hass_client_no_auth()
+
+    response = await client.get((await _photos(hass))[BREAD])
+
+    assert response.status == 200
+    assert response.content_type == "image/jpeg"
+
+
+async def test_falls_back_to_the_recipe_websites_image(
+    hass: HomeAssistant, paprika: FakePaprika, hass_client_no_auth: Any
+) -> None:
+    await _set_up(hass)
+    paprika.photo_files[paprika.recipes[BREAD]["photo_url"]] = (403, "text/plain", b"")
+    paprika.photo_files[paprika.recipes[BREAD]["image_url"]] = (
+        200,
+        "image/png",
+        b"\x89PNG\r\n\x1a\nweb",
+    )
+    client = await hass_client_no_auth()
+
+    response = await client.get((await _photos(hass))[BREAD])
+
+    assert response.status == 200
+    assert await response.read() == b"\x89PNG\r\n\x1a\nweb"
+
+
+async def test_plain_http_photo_link_works(
+    hass: HomeAssistant, paprika: FakePaprika, hass_client_no_auth: Any
+) -> None:
+    http_link = "http://example.com/photos/plain.jpg"
+    paprika.recipes[BREAD]["photo_url"] = http_link
+    paprika.photo_files[http_link] = (200, "image/jpeg", b"\xff\xd8\xff plain")
+    await _set_up(hass)
+    client = await hass_client_no_auth()
+
+    assert (await client.get((await _photos(hass))[BREAD])).status == 200
+
+
+async def test_old_no_photo_markers_are_forgotten(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=EMAIL,
+        data={"token": TOKEN},
+        options={CONF_RECIPE_SEARCH: True, CONF_RECIPE_PHOTOS: True},
+    )
+    entry.add_to_hass(hass)
+    folder = photos_folder(hass, entry.entry_id)
+    marker = folder / f"{BREAD}-ABC.none"
+
+    def write() -> None:
+        folder.mkdir(parents=True)
+        marker.write_bytes(b"")
+
+    await hass.async_add_executor_job(write)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert not await hass.async_add_executor_job(marker.exists)
