@@ -83,7 +83,13 @@ async def test_query_matches_names_and_leaves_out_trash(hass: HomeAssistant) -> 
     response = await _search(hass, query="chicken")
 
     assert _names(response) == ["Chicken Tikka Masala"]
-    assert response["library"] == {"recipes": 4, "ready": True, "syncing": False}
+    assert response["library"]["last_synced"] is not None
+    assert response["library"] == {
+        "recipes": 4,
+        "ready": True,
+        "syncing": False,
+        "last_synced": response["library"]["last_synced"],
+    }
 
 
 async def test_query_words_must_all_match(hass: HomeAssistant) -> None:
@@ -390,3 +396,72 @@ async def test_removing_entry_deletes_saved_library(
 )
 def test_parse_minutes(text: str, minutes: int | None) -> None:
     assert parse_minutes(text) == minutes
+
+
+async def _sync(hass: HomeAssistant, **data: Any) -> dict[str, Any]:
+    return await hass.services.async_call(
+        DOMAIN, "sync_recipes", data, blocking=True, return_response=True
+    )
+
+
+async def test_library_reports_when_it_last_synced(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to("2026-12-16 18:00:00+00:00")
+    await _set_up(hass)
+
+    library = (await _search(hass))["library"]
+
+    assert library["last_synced"] == "2026-12-16T18:00:00+00:00"
+    assert library["ready"] is True
+
+
+async def test_last_synced_survives_a_restart(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to("2026-12-16 18:00:00+00:00")
+    entry = await _set_up(hass)
+    freezer.tick(timedelta(hours=2))
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert (await _search(hass))["library"]["last_synced"] == "2026-12-16T18:00:00+00:00"
+
+
+async def test_sync_recipes_checks_paprika_now_without_refetching_unchanged_recipes(
+    hass: HomeAssistant, paprika: FakePaprika, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to("2026-12-16 18:00:00+00:00")
+    await _set_up(hass)
+    freezer.tick(timedelta(minutes=5))
+    paprika.requests.clear()
+
+    response = await _sync(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    # Nothing changed, so the client's cached recipe list is used: one request.
+    assert paprika.paths() == ["sync/status"]
+    assert response["library"]["recipes"] == 4
+    assert (await _search(hass))["library"]["last_synced"] == "2026-12-16T18:05:00+00:00"
+
+
+async def test_sync_recipes_fetches_an_edited_recipe_before_the_next_poll(
+    hass: HomeAssistant, paprika: FakePaprika
+) -> None:
+    await _set_up(hass)
+    paprika.edit_recipe(TIKKA, name="Chicken Tikka Masala (spicy)")
+    paprika.requests.clear()
+
+    await _sync(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert _recipe_fetches(paprika) == [f"sync/recipe/{TIKKA}"]
+    assert _names(await _search(hass, query="spicy")) == ["Chicken Tikka Masala (spicy)"]
+
+
+async def test_sync_recipes_needs_search_on(hass: HomeAssistant) -> None:
+    await _set_up(hass, search=False)
+
+    with pytest.raises(ServiceValidationError):
+        await _sync(hass)

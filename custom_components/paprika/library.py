@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import logging
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 
@@ -72,6 +74,8 @@ class RecipeLibrary:
         self.categories: list[Category] = []
         self.ready = False
         self._synced_at: dict[str, int] | None = None
+        # When the last complete sync finished (UTC), or None before the first one.
+        self.last_synced: datetime | None = None
         self._task: asyncio.Task | None = None
 
     @property
@@ -94,12 +98,17 @@ class RecipeLibrary:
         self._client.seed_library(saved.get("recipes") or {})
         self.categories = saved.get("categories") or []
         self._synced_at = saved.get("synced_at")
+        self.last_synced = dt_util.parse_datetime(saved.get("last_synced") or "")
         self.ready = True
 
-    def async_schedule_sync(self, status: dict[str, int]) -> None:
-        """Sync in the background if recipes or categories changed since the last sync."""
+    def async_schedule_sync(self, status: dict[str, int], force: bool = False) -> None:
+        """Sync in the background if recipes or categories changed since the last sync.
+
+        `force` syncs even when the counters haven't moved (the sync_recipes action).
+        Only recipes whose hash changed are fetched either way.
+        """
         counters = {key: status.get(key) for key in ("recipes", "categories")}
-        if self.syncing or counters == self._synced_at:
+        if self.syncing or (counters == self._synced_at and not force):
             return
         self._task = self._entry.async_create_background_task(
             self._hass, self._async_sync(counters), name=f"{DOMAIN} recipe library sync"
@@ -123,11 +132,13 @@ class RecipeLibrary:
             # Left unrecorded, so the next poll tries again.
             return
         self._synced_at = counters
+        self.last_synced = dt_util.utcnow()
         self.ready = True
         _LOGGER.debug("Recipe library synced: %s recipes", len(self.recipes))
         await self._store.async_save(
             {
                 "synced_at": counters,
+                "last_synced": self.last_synced.isoformat(),
                 "categories": self.categories,
                 "recipes": {
                     uid: {k: recipe.get(k) for k in SAVED_FIELDS}
