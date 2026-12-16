@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from .api import PaprikaApi
     from .coordinator import PaprikaCoordinator
     from .library import RecipeLibrary
+    from .photos import RecipePhotos
 
 
 class PaprikaApiConfig:
@@ -21,3 +22,4 @@ class PaprikaRuntimeData:
     client: "PaprikaApi"
     coordinator: "PaprikaCoordinator"
     library: "RecipeLibrary | None" = None
+    photos: "RecipePhotos | None" = None

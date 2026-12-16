@@ -61,6 +61,13 @@ class FakePaprika:
         self.requests: list[tuple[str, str]] = []
         self.posted: dict[str, list[list[dict]]] = {}
         self._failures: dict[str, int | BaseException] = {}
+        # Photo downloads (the recipes' photo_url): url -> (status, content type, body)
+        self.photo_files: dict[str, tuple[int, str, bytes]] = {
+            r["photo_url"]: (200, "image/jpeg", b"\xff\xd8 photo of " + r["uid"].encode())
+            for r in self.recipes.values()
+            if r.get("photo_url")
+        }
+        self.photo_requests: list[str] = []
 
     # Test helpers
 
@@ -173,6 +180,13 @@ def _error(status: int, message: str) -> CallbackResult:
         reason=HTTPStatus(status).phrase,
         payload={"error": {"code": 0, "message": message}},
     )
+
+
+def photo(fake: FakePaprika, url: URL) -> CallbackResult:
+    """Serve a recipe photo download. The fixtures' photo links are on example.com."""
+    fake.photo_requests.append(str(url))
+    status, content_type, body = fake.photo_files.get(str(url), (404, "text/plain", b""))
+    return CallbackResult(status=status, body=body, content_type=content_type)
 
 
 def refuse(url: URL, **kwargs: Any) -> CallbackResult:

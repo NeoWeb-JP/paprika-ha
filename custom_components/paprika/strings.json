@@ -23,11 +23,13 @@
         "title": "Paprika options",
         "data": {
           "recipe_format": "Recipe in calendar events",
-          "recipe_search": "Recipe search"
+          "recipe_search": "Recipe search",
+          "recipe_photos": "Recipe photos"
         },
         "data_description": {
           "recipe_format": "How each planned meal's recipe (ingredients, directions and source link) is added to its calendar event. HTML works best with calendar cards that render it, such as the Week Planner card; Home Assistant's own calendar shows the raw tags.",
-          "recipe_search": "Keep a copy of every recipe so the Search recipes and Get recipe actions work. The first sync downloads each recipe once, about one a second in the background, and is saved so later syncs only fetch changes."
+          "recipe_search": "Keep a copy of every recipe so the Search recipes and Get recipe actions work. The first sync downloads each recipe once, about one a second in the background, and is saved so later syncs only fetch changes.",
+          "recipe_photos": "Save each recipe's photo in Home Assistant the first time it's shown, and include a link to it in Search recipes and Get recipe. Needs Recipe search. Photos are fetched one at a time and only once per recipe version."
         }
       }
     }

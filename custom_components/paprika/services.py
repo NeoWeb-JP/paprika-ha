@@ -133,7 +133,8 @@ async def _async_search_recipes(call: ServiceCall) -> dict[str, Any]:
     offset = call.data["offset"]
     return {
         "recipes": [
-            summary(r, library.categories) for r in matches[offset : offset + call.data["limit"]]
+            _with_photo(call, summary(r, library.categories), r)
+            for r in matches[offset : offset + call.data["limit"]]
         ],
         "total_matches": len(matches),
         "library": _library_state(library),
@@ -158,7 +159,10 @@ async def _async_get_recipe(call: ServiceCall) -> dict[str, Any]:
             translation_key="recipe_not_found",
             translation_placeholders={"recipe": call.data.get("uid") or call.data["name"]},
         )
-    return {"recipe": details(found, library.categories), "library": _library_state(library)}
+    return {
+        "recipe": _with_photo(call, details(found, library.categories), found),
+        "library": _library_state(library),
+    }
 
 
 async def _async_sync_recipes(call: ServiceCall) -> dict[str, Any]:
@@ -172,3 +176,11 @@ async def _async_sync_recipes(call: ServiceCall) -> dict[str, Any]:
     if coordinator.last_update_success:
         library.async_schedule_sync(coordinator.data.status, force=True)
     return {"library": _library_state(library)}
+
+
+def _with_photo(call: ServiceCall, result: dict[str, Any], recipe: Any) -> dict[str, Any]:
+    """Add `photo` (a signed Home Assistant path, or None) when Recipe photos is on."""
+    photos = _entry(call).runtime_data.photos
+    if photos is not None:
+        result["photo"] = photos.url(recipe)
+    return result

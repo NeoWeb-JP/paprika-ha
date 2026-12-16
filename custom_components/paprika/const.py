@@ -13,6 +13,10 @@ DEFAULT_RECIPE_FORMAT = RECIPE_FORMAT_NONE
 CONF_RECIPE_SEARCH = "recipe_search"
 DEFAULT_RECIPE_SEARCH = False
 
+# Option: save recipe photos in Home Assistant and include a link in search results
+CONF_RECIPE_PHOTOS = "recipe_photos"
+DEFAULT_RECIPE_PHOTOS = False
+
 SERVICE_SEARCH_RECIPES = "search_recipes"
 SERVICE_GET_RECIPE = "get_recipe"
 SERVICE_SYNC_RECIPES = "sync_recipes"
