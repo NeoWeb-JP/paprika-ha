@@ -7,6 +7,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 import pytest
+import voluptuous as vol
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -159,6 +160,33 @@ async def test_limit_caps_results_but_counts_all_matches(hass: HomeAssistant) ->
     assert response["total_matches"] == 4
     # With no query, highest rated first.
     assert _names(response) == ["Chicken Tikka Masala", "Flapjacks"]
+
+
+async def test_offset_pages_through_matches_in_order(hass: HomeAssistant) -> None:
+    await _set_up(hass)
+    everything = _names(await _search(hass, limit=50))
+
+    first = await _search(hass, limit=2)
+    second = await _search(hass, limit=2, offset=2)
+
+    assert _names(first) + _names(second) == everything
+    assert second["total_matches"] == len(everything)
+
+
+async def test_offset_past_the_end_returns_no_recipes(hass: HomeAssistant) -> None:
+    await _set_up(hass)
+
+    response = await _search(hass, offset=100)
+
+    assert response["recipes"] == []
+    assert response["total_matches"] == 4
+
+
+async def test_negative_offset_is_rejected(hass: HomeAssistant) -> None:
+    await _set_up(hass)
+
+    with pytest.raises(vol.Invalid):
+        await _search(hass, offset=-1)
 
 
 async def test_search_result_shape(hass: HomeAssistant) -> None:

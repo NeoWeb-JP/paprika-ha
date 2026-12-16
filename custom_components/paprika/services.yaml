@@ -41,6 +41,13 @@ search_recipes:
           min: 1
           max: 50
           mode: box
+    offset:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 100000
+          mode: box
 
 get_recipe:
   fields:

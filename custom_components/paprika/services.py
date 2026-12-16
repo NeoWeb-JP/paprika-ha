@@ -34,6 +34,7 @@ SEARCH_SCHEMA = vol.Schema(
         vol.Optional("limit", default=10): vol.All(
             vol.Coerce(int), vol.Range(min=1, max=MAX_LIMIT)
         ),
+        vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
     }
 )
 
@@ -113,8 +114,11 @@ async def _async_search_recipes(call: ServiceCall) -> dict[str, Any]:
         favourites_only=call.data["favourites_only"],
     )
     matches = search(library.recipes, library.categories, query)
+    offset = call.data["offset"]
     return {
-        "recipes": [summary(r, library.categories) for r in matches[: call.data["limit"]]],
+        "recipes": [
+            summary(r, library.categories) for r in matches[offset : offset + call.data["limit"]]
+        ],
         "total_matches": len(matches),
         "library": _library_state(library),
     }

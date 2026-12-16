@@ -76,6 +76,10 @@
                 "limit": {
                     "name": "Limit",
                     "description": "The most recipes to return."
+                },
+                "offset": {
+                    "name": "Offset",
+                    "description": "How many matches to skip first, to page through more than the limit."
                 }
             }
         },

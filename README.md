@@ -35,6 +35,7 @@ Turn on **Recipe search** under the integration's **Configure** button to search
   - `category`: a Paprika category, including its subcategories
   - `max_total_minutes`, `min_rating` (0–5), `favourites_only`
   - `limit`: how many to return (default 10, at most 50)
+  - `offset`: how many matches to skip first (default 0), to page through a whole library 50 at a time; `total_matches` says when to stop
 
   Each match has its name, uid, categories, rating, times, servings, source link and ingredients. Name matches come first, then higher-rated recipes. Recipes in Paprika's trash are left out.
 - **`paprika.get_recipe`**: one recipe in full, with directions and notes, by `uid` or `name` (a partial name works if only one recipe matches).
