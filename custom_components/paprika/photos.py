@@ -32,6 +32,7 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.http.auth import async_sign_path
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from yarl import URL
 
 from .const import DOMAIN
 
@@ -48,13 +49,29 @@ SIGN_HOURS = 24
 FETCH_PAUSE = 1.0
 MAX_BYTES = 10 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 20
-NO_PHOTO = "none"
+NO_PHOTO = "nophoto"
+RETRY_AFTER = 600  # seconds before a failed photo is tried again
 _UID = re.compile(r"[A-Za-z0-9-]{1,64}")
 _FILE = re.compile(
-    r"(?P<uid>[A-Za-z0-9-]{1,64})-(?P<hash>[A-Za-z0-9]{1,128})\.(?P<kind>jpg|png|webp|gif|none)"
+    r"(?P<uid>[A-Za-z0-9-]{1,64})-(?P<hash>[A-Za-z0-9]{1,128})\.(?P<kind>jpg|png|webp|gif|nophoto)"
 )
+# Version 1 wrote ".none" for any recipe whose photo link wasn't https, which may have been wrong.
+_OLD_MARKER = re.compile(r"[A-Za-z0-9-]{1,64}-[A-Za-z0-9]{1,128}\.none")
 _TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
 _CONTENT = {kind: content for content, kind in _TYPES.items()}
+
+
+def image_kind(start: bytes) -> str | None:
+    """The image type from a file's first bytes, or None if it isn't one we serve."""
+    if start.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if start.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if start.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    if start[:4] == b"RIFF" and start[8:12] == b"WEBP":
+        return "webp"
+    return None
 
 
 def photos_folder(hass: HomeAssistant, entry_id: str) -> Path:
@@ -81,6 +98,7 @@ class RecipePhotos:
         self._known: dict[tuple[str, str], str] = {}
         self._lock = asyncio.Lock()
         self._last_fetch = 0.0
+        self._failed: dict[tuple[str, str], float] = {}
 
     async def async_load(self) -> None:
         self._known = await self._hass.async_add_executor_job(self._scan)
@@ -89,7 +107,9 @@ class RecipePhotos:
         known = {}
         if self._folder.is_dir():
             for file in self._folder.iterdir():
-                if found := _FILE.fullmatch(file.name):
+                if _OLD_MARKER.fullmatch(file.name):
+                    file.unlink(missing_ok=True)
+                elif found := _FILE.fullmatch(file.name):
                     known[(found["uid"], found["hash"])] = found["kind"]
         return known
 
@@ -123,7 +143,9 @@ class RecipePhotos:
         return self._folder / f"{key[0]}-{key[1]}.{kind}", _CONTENT[kind]
 
     async def _async_fetch(self, uid: str, key: tuple[str, str]) -> str | None:
-        """Fetch and save one photo. None (and nothing saved) if it failed, so it's retried."""
+        """Fetch and save one photo. None (and nothing saved) if it failed, so it's retried later."""
+        if time.monotonic() < self._failed.get(key, 0):
+            return None
         wait = self._last_fetch + FETCH_PAUSE - time.monotonic()
         if wait > 0:
             await asyncio.sleep(wait)
@@ -132,36 +154,78 @@ class RecipePhotos:
             fresh = await self._client.get_recipe(uid)
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.warning("Could not fetch recipe %s for its photo: %s", uid, err)
-            return None
-        link = fresh.get("photo_url")
-        if not fresh.get("photo") or not isinstance(link, str) or not link.startswith("https://"):
+            return self._fail(key)
+        # Paprika's own copy first, then the image on the recipe's website.
+        links = [
+            link
+            for link in (fresh.get("photo_url"), fresh.get("image_url"))
+            if isinstance(link, str) and link.startswith(("https://", "http://"))
+        ]
+        if not links:
+            _LOGGER.debug("Recipe %s has no photo", uid)
             await self._async_save(key, NO_PHOTO, b"")
             return NO_PHOTO
+        for link in links:
+            if found := await self._async_download(uid, link):
+                kind, body = found
+                await self._async_save(key, kind, body)
+                return kind
+        return self._fail(key)
+
+    def _fail(self, key: tuple[str, str]) -> None:
+        # Don't ask Paprika again for this photo for a while: every page view would.
+        self._failed[key] = time.monotonic() + RETRY_AFTER
+
+    async def _async_download(self, uid: str, link: str) -> tuple[str, bytes] | None:
+        """(kind, bytes) of the image at `link`, or None, logging why. Never logs the link's query."""
+        where = URL(link).host or "?"
+        headers = {}
+        if where == "paprikaapp.com" or where.endswith(".paprikaapp.com"):
+            # A link on Paprika's own site may need the account's sign-in, like the API.
+            headers["Authorization"] = self._client.session.headers.get("authorization", "")
+        body = bytearray()
         try:
             session = async_get_clientsession(self._hass)
             async with session.get(
-                link, timeout=aiohttp.ClientTimeout(total=DOWNLOAD_TIMEOUT)
+                link, headers=headers, timeout=aiohttp.ClientTimeout(total=DOWNLOAD_TIMEOUT)
             ) as response:
                 if response.status != HTTPStatus.OK:
                     _LOGGER.warning(
-                        "Could not download the photo for recipe %s: HTTP %s", uid, response.status
+                        "Could not download the photo for recipe %s from %s: HTTP %s",
+                        uid,
+                        where,
+                        response.status,
                     )
                     return None
-                kind = _TYPES.get(response.content_type)
-                body = await response.content.read(MAX_BYTES + 1)
+                content_type = response.content_type
+                async for chunk in response.content.iter_chunked(65536):
+                    body.extend(chunk)
+                    if len(body) > MAX_BYTES:
+                        _LOGGER.warning(
+                            "Skipped the photo for recipe %s from %s: over %s bytes",
+                            uid,
+                            where,
+                            MAX_BYTES,
+                        )
+                        return None
         except (aiohttp.ClientError, TimeoutError) as err:
-            _LOGGER.warning("Could not download the photo for recipe %s: %s", uid, err)
-            return None
-        if kind is None or not body or len(body) > MAX_BYTES:
             _LOGGER.warning(
-                "Skipped the photo for recipe %s: %s, %s bytes",
-                uid,
-                response.content_type,
-                len(body),
+                "Could not download the photo for recipe %s from %s: %s", uid, where, err
             )
             return None
-        await self._async_save(key, kind, body)
-        return kind
+        # Go by the bytes: storage often labels photos application/octet-stream.
+        kind = image_kind(bytes(body[:16])) or _TYPES.get(content_type)
+        if kind is None:
+            _LOGGER.warning(
+                "Skipped the photo for recipe %s from %s: not an image (%s, %s bytes, starts %s)",
+                uid,
+                where,
+                content_type,
+                len(body),
+                bytes(body[:8]).hex(),
+            )
+            return None
+        return kind, bytes(body)
 
     async def _async_save(self, key: tuple[str, str], kind: str, body: bytes) -> None:
         def write() -> None:

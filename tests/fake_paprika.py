@@ -63,9 +63,10 @@ class FakePaprika:
         self._failures: dict[str, int | BaseException] = {}
         # Photo downloads (the recipes' photo_url): url -> (status, content type, body)
         self.photo_files: dict[str, tuple[int, str, bytes]] = {
-            r["photo_url"]: (200, "image/jpeg", b"\xff\xd8 photo of " + r["uid"].encode())
+            link: (200, "image/jpeg", b"\xff\xd8\xff photo of " + r["uid"].encode())
             for r in self.recipes.values()
-            if r.get("photo_url")
+            for link in (r.get("photo_url"), r.get("image_url"))
+            if link
         }
         self.photo_requests: list[str] = []
 

@@ -16,7 +16,7 @@ from custom_components.paprika.api import PaprikaApi
 from .fake_paprika import TOKEN, FakePaprika, photo, refuse
 
 PAPRIKA_URL = re.compile(r"^https://(www\.)?paprikaapp\.com/api/.*")
-PHOTO_URL = re.compile(r"^https://example\.com/photos/.*")
+PHOTO_URL = re.compile(r"^https?://example\.com/(photos|images)/.*")
 ANY_URL = re.compile(r".*")
 
 
