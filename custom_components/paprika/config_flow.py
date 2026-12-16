@@ -27,8 +27,10 @@ from homeassistant.helpers.selector import (
 from .api import PaprikaApi, PaprikaAuthenticationError
 from .const import (
     CONF_RECIPE_FORMAT,
+    CONF_RECIPE_PHOTOS,
     CONF_RECIPE_SEARCH,
     DEFAULT_RECIPE_FORMAT,
+    DEFAULT_RECIPE_PHOTOS,
     DEFAULT_RECIPE_SEARCH,
     DOMAIN,
     RECIPE_FORMATS,
@@ -123,6 +125,12 @@ class PaprikaOptionsFlow(OptionsFlowWithReload):
                         CONF_RECIPE_SEARCH,
                         default=self.config_entry.options.get(
                             CONF_RECIPE_SEARCH, DEFAULT_RECIPE_SEARCH
+                        ),
+                    ): BooleanSelector(),
+                    vol.Required(
+                        CONF_RECIPE_PHOTOS,
+                        default=self.config_entry.options.get(
+                            CONF_RECIPE_PHOTOS, DEFAULT_RECIPE_PHOTOS
                         ),
                     ): BooleanSelector(),
                 }

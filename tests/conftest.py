@@ -13,9 +13,10 @@ import pytest
 
 from custom_components.paprika.api import PaprikaApi
 
-from .fake_paprika import TOKEN, FakePaprika, refuse
+from .fake_paprika import TOKEN, FakePaprika, photo, refuse
 
 PAPRIKA_URL = re.compile(r"^https://(www\.)?paprikaapp\.com/api/.*")
+PHOTO_URL = re.compile(r"^https://example\.com/photos/.*")
 ANY_URL = re.compile(r".*")
 
 
@@ -32,6 +33,8 @@ def paprika() -> Iterator[FakePaprika]:
     with aioresponses(passthrough=["http://127.0.0.1"]) as mock:
         for method in ("GET", "POST", "PUT", "DELETE"):
             mock.add(PAPRIKA_URL, method=method, callback=_bind(fake, method), repeat=True)
+        mock.add(PHOTO_URL, method="GET", callback=lambda url, **_: photo(fake, url), repeat=True)
+        for method in ("GET", "POST", "PUT", "DELETE"):
             mock.add(ANY_URL, method=method, callback=refuse, repeat=True)
         yield fake
 

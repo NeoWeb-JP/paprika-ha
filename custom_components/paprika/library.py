@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
     from .api import Category, PaprikaApi, Recipe, RecipeID
     from .data import PaprikaConfigEntry
+    from .photos import RecipePhotos
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -77,6 +78,8 @@ class RecipeLibrary:
         # When the last complete sync finished (UTC), or None before the first one.
         self.last_synced: datetime | None = None
         self._task: asyncio.Task | None = None
+        # Set when Recipe photos is on: stale photos are removed after each sync.
+        self.photos: RecipePhotos | None = None
 
     @property
     def recipes(self) -> dict[RecipeID, Recipe]:
@@ -146,6 +149,8 @@ class RecipeLibrary:
                 },
             }
         )
+        if self.photos is not None:
+            await self.photos.async_prune()
 
 
 def _valid_categories(categories: list[Any]) -> list[Category]:

@@ -52,6 +52,8 @@ response_variable: found
 
 All three responses include `library`: `recipes` (how many), `ready` (`false` until the first full sync of your recipes has finished), `syncing`, and `last_synced` (when the last complete sync finished, UTC, or `null` before the first).
 
+**Recipe photos (optional):** turn on **Recipe photos** under **Configure** (it needs Recipe search) and each result also has `photo`: a signed Home Assistant link to the recipe's photo, valid for 24 hours, that a Home Assistant page can use in an `<img>` without signing in again, or `null` when the recipe is known to have no photo. The first time a photo is asked for, the recipe is fetched fresh from Paprika for its current photo link and the picture is saved under `<config>/paprika_photos/`. After that it's served from there, until the recipe changes. Photos are fetched one at a time, a second apart. Turning the option off or removing the integration deletes them.
+
 **How it works:** Paprika's API has no search, and lists recipes only by ID, so the integration keeps its own copy of every recipe. The first sync fetches each recipe once, about one a second in the background (fetching faster has got people temporarily blocked by Paprika), so a library of 300 recipes takes about five minutes. The copy is saved, so after that only new or edited recipes are fetched, and a check where nothing changed is still one request. Turning the option off or removing the integration deletes the saved copy.
 
 **Time filter:** Paprika often stores times only as text, such as "1 hr 15 mins". `max_total_minutes` uses Paprika's numeric times where it has them, and otherwise reads the minutes from the text as a best guess. Recipes with no time at all are left out when you use this filter.
