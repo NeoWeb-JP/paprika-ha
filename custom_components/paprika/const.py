@@ -15,3 +15,4 @@ DEFAULT_RECIPE_SEARCH = False
 
 SERVICE_SEARCH_RECIPES = "search_recipes"
 SERVICE_GET_RECIPE = "get_recipe"
+SERVICE_SYNC_RECIPES = "sync_recipes"

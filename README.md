@@ -48,7 +48,9 @@ data:
 response_variable: found
 ```
 
-Both responses include `library.ready`, which is `false` until the first full sync of your recipes has finished.
+- **`paprika.sync_recipes`**: checks Paprika for new or changed recipes now, instead of waiting for the next 15-minute poll. Only recipes that changed are fetched, and the sync runs in the background.
+
+All three responses include `library`: `recipes` (how many), `ready` (`false` until the first full sync of your recipes has finished), `syncing`, and `last_synced` (when the last complete sync finished, UTC, or `null` before the first).
 
 **How it works:** Paprika's API has no search, and lists recipes only by ID, so the integration keeps its own copy of every recipe. The first sync fetches each recipe once, about one a second in the background (fetching faster has got people temporarily blocked by Paprika), so a library of 300 recipes takes about five minutes. The copy is saved, so after that only new or edited recipes are fetched, and a check where nothing changed is still one request. Turning the option off or removing the integration deletes the saved copy.
 
