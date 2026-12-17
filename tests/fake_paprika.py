@@ -6,6 +6,9 @@ verified against a live account (see tests/fixtures/README.md):
 - `sync/status` counters are per-entity revision numbers.
 - A grocery POST bumps `groceries` once per item, and `"deleted": true` removes it.
 - Edits made "in the app" (`edit`, `edit_recipe`) bump only that entity's counter.
+- A recipe POST (`sync/recipe/<uid>/`) replaces the recipe, takes the hash it was
+  sent and bumps `recipes`. Unverified: copied from what the community API notes say
+  about saving an existing recipe, not checked against the live account.
 - Unknown endpoints return 404 with `{"error": ...}`.
 
 Every request is logged in `requests`, so tests can assert on which calls were made.
@@ -134,6 +137,12 @@ class FakePaprika:
         if method == "POST" and entity == "groceries" and url.path.endswith("/"):
             self._save_groceries(decode_sync_body(kwargs["data"], headers["Content-Type"]))
             return _ok(True)
+        if method == "POST" and entity.startswith("recipe/") and url.path.endswith("/"):
+            uid = entity.removeprefix("recipe/")
+            if uid not in self.recipes:
+                return _error(404, "Not found.")
+            self._save_recipe(uid, decode_sync_body(kwargs["data"], headers["Content-Type"]))
+            return _ok(True)
         return _error(404, "Not found.")
 
     def _login(self, form: Any) -> CallbackResult:
@@ -147,6 +156,14 @@ class FakePaprika:
         # Unverified: the live status code for a bad login hasn't been checked. This copies
         # what PaprikaApi.login handles, an `error` in the JSON body.
         return _error(200, "Invalid email or password.")
+
+    def _save_recipe(self, uid: str, recipe: dict) -> None:
+        self.posted.setdefault("recipe", []).append([recipe])
+        self.recipes[uid] = recipe
+        for item in self.data["recipes"]:
+            if item["uid"] == uid:
+                item["hash"] = recipe["hash"]
+        self.status["recipes"] += 1
 
     def _save_groceries(self, items: list[dict]) -> None:
         self.posted.setdefault("groceries", []).append(items)

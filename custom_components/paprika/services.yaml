@@ -69,3 +69,14 @@ sync_recipes:
       selector:
         config_entry:
           integration: paprika
+
+trash_recipe:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: paprika
+    uid:
+      required: true
+      selector:
+        text:

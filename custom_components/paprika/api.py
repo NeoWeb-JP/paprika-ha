@@ -1,5 +1,6 @@
 import asyncio
 import gzip
+import hashlib
 import io
 import json
 import logging
@@ -370,6 +371,34 @@ class PaprikaApi:
             headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
         )
         response.raise_for_status()
+
+    async def trash_recipe(self, uid: RecipeID) -> Recipe:
+        """Move a recipe to Paprika's trash, where it can be restored from the app.
+
+        Saving a recipe follows the community API notes (DEVELOPING.md): POST the
+        whole recipe, every field, gzipped, to `sync/recipe/<uid>/`, with a new
+        `hash`, the SHA-256 of the recipe's JSON without its hash. The recipe is
+        fetched fresh first so fields the library doesn't keep (photo, nutrition)
+        are sent back unchanged. Only `in_trash` changes. Paprika's own trash is
+        used, rather than any hard delete, so a wrong guess can be undone.
+
+        Unverified against the live account: that the apps show the recipe in the
+        trash after this. The notes report updates to existing recipes working.
+        Returns the recipe as saved.
+        """
+        recipe = dict(await self.get_recipe(uid))
+        recipe["in_trash"] = True
+        recipe.pop("hash", None)
+        recipe["hash"] = (
+            hashlib.sha256(json.dumps(recipe, sort_keys=True).encode("utf-8")).hexdigest().upper()
+        )
+        await self._post_sync(f"recipe/{uid}", recipe)
+        saved = cast("Recipe", recipe)
+        if uid in self._library_cache:
+            self._library_cache[uid] = saved
+        self._recipe_cache.pop(uid, None)
+        self._cache.pop("recipes", None)
+        return saved
 
     async def save_grocery_items(self, items: list[GroceryListItem]) -> None:
         # The server bumps the groceries counter for this anyway, but drop the cache
