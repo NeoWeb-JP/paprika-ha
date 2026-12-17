@@ -1,16 +1,24 @@
-"""The paprika.search_recipes, paprika.get_recipe and paprika.sync_recipes actions."""
+"""The paprika.search_recipes, get_recipe, sync_recipes and trash_recipe actions."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import aiohttp
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
 
-from .const import DOMAIN, SERVICE_GET_RECIPE, SERVICE_SEARCH_RECIPES, SERVICE_SYNC_RECIPES
+from .const import (
+    DOMAIN,
+    SERVICE_GET_RECIPE,
+    SERVICE_SEARCH_RECIPES,
+    SERVICE_SYNC_RECIPES,
+    SERVICE_TRASH_RECIPE,
+)
 from .search import RecipeQuery, details, search, summary
 
 if TYPE_CHECKING:
@@ -40,6 +48,10 @@ SEARCH_SCHEMA = vol.Schema(
 )
 
 SYNC_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
+
+TRASH_SCHEMA = vol.Schema(
+    {vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string, vol.Required("uid"): cv.string}
+)
 
 GET_RECIPE_SCHEMA = vol.All(
     vol.Schema(
@@ -74,6 +86,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_SYNC_RECIPES,
         _async_sync_recipes,
         schema=SYNC_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_TRASH_RECIPE,
+        _async_trash_recipe,
+        schema=TRASH_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
 
@@ -176,6 +195,36 @@ async def _async_sync_recipes(call: ServiceCall) -> dict[str, Any]:
     if coordinator.last_update_success:
         library.async_schedule_sync(coordinator.data.status, force=True)
     return {"library": _library_state(library)}
+
+
+async def _async_trash_recipe(call: ServiceCall) -> dict[str, Any]:
+    """Move one recipe to Paprika's trash. It can be restored from the Paprika app.
+
+    Only a recipe the library holds, and not already in the trash, is sent, so a
+    mistyped uid can't touch anything else.
+    """
+    entry = _entry(call)
+    library = _library(call)
+    uid = call.data["uid"]
+    found = library.recipes.get(uid)
+    if found is None or found.get("in_trash"):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="recipe_not_found",
+            translation_placeholders={"recipe": uid},
+        )
+    try:
+        saved = await entry.runtime_data.client.trash_recipe(uid)
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="trash_failed",
+            translation_placeholders={"recipe": found.get("name") or uid, "error": str(err)},
+        ) from err
+    return {
+        "trashed": {"uid": uid, "name": saved.get("name") or ""},
+        "library": _library_state(library),
+    }
 
 
 def _with_photo(call: ServiceCall, result: dict[str, Any], recipe: Any) -> dict[str, Any]:

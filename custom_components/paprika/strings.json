@@ -112,6 +112,20 @@
           "description": "The recipe's name. A partial name works if only one recipe matches."
         }
       }
+    },
+    "trash_recipe": {
+      "name": "Move recipe to trash",
+      "description": "Moves one recipe to Paprika's trash, for example a duplicate. It can be restored from the trash in the Paprika app. Needs Recipe search turned on in the integration's options.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Paprika account",
+          "description": "The account the recipe is in. Only needed if more than one is set up."
+        },
+        "uid": {
+          "name": "Recipe ID",
+          "description": "The recipe's uid, as search_recipes returns it."
+        }
+      }
     }
   },
   "exceptions": {
@@ -129,6 +143,9 @@
     },
     "recipe_not_found": {
       "message": "No recipe matches {recipe}."
+    },
+    "trash_failed": {
+      "message": "Couldn't move {recipe} to the trash: {error}"
     }
   }
 }

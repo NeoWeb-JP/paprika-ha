@@ -20,3 +20,4 @@ DEFAULT_RECIPE_PHOTOS = False
 SERVICE_SEARCH_RECIPES = "search_recipes"
 SERVICE_GET_RECIPE = "get_recipe"
 SERVICE_SYNC_RECIPES = "sync_recipes"
+SERVICE_TRASH_RECIPE = "trash_recipe"

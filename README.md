@@ -49,6 +49,7 @@ response_variable: found
 ```
 
 - **`paprika.sync_recipes`**: checks Paprika for new or changed recipes now, instead of waiting for the next 15-minute poll. Only recipes that changed are fetched, and the sync runs in the background.
+- **`paprika.trash_recipe`**: moves one recipe (by `uid`) to Paprika's trash, for example a duplicate. It's the same trash as in the app, so the recipe can be restored there until you empty it. Only a recipe the library holds, and not already in the trash, is sent.
 
 All three responses include `library`: `recipes` (how many), `ready` (`false` until the first full sync of your recipes has finished), `syncing`, and `last_synced` (when the last complete sync finished, UTC, or `null` before the first).
 

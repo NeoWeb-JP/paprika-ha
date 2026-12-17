@@ -1,7 +1,10 @@
 """Tests for PaprikaApi, run against the fake Paprika account."""
 
+import copy
 from datetime import date
+import hashlib
 from http import HTTPStatus
+import json
 from typing import Any
 import uuid
 
@@ -465,3 +468,38 @@ async def test_get_categories(client: PaprikaApi, paprika: FakePaprika) -> None:
     categories = await client.get_categories()
 
     assert {c["name"] for c in categories} == {"Mains", "Curries", "Baking"}
+
+
+TIKKA = "071C6136-E51C-6FB0-0B33-CC0691926860"
+
+
+async def test_trash_recipe_posts_the_whole_recipe_with_in_trash_and_a_new_hash(
+    client: PaprikaApi, paprika: FakePaprika
+) -> None:
+    before = copy.deepcopy(paprika.recipes[TIKKA])
+
+    saved = await client.trash_recipe(TIKKA)
+
+    assert paprika.requests[-2:] == [
+        ("GET", f"sync/recipe/{TIKKA}"),
+        ("POST", f"sync/recipe/{TIKKA}"),
+    ]
+    [[posted]] = paprika.posted["recipe"]
+    assert posted == saved
+    assert posted["in_trash"] is True
+    unchanged = {k: v for k, v in posted.items() if k not in {"in_trash", "hash"}}
+    assert unchanged == {k: v for k, v in before.items() if k not in {"in_trash", "hash"}}
+    without_hash = {k: v for k, v in posted.items() if k != "hash"}
+    expected = hashlib.sha256(json.dumps(without_hash, sort_keys=True).encode()).hexdigest()
+    assert posted["hash"] == expected.upper() != before["hash"]
+
+
+async def test_trash_recipe_failure_raises_and_posts_nothing_more(
+    client: PaprikaApi, paprika: FakePaprika
+) -> None:
+    paprika.fail(f"sync/recipe/{TIKKA}", 500)
+
+    with pytest.raises(aiohttp.ClientResponseError):
+        await client.trash_recipe(TIKKA)
+
+    assert "recipe" not in paprika.posted
